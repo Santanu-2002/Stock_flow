@@ -1,3 +1,4 @@
+import { ExportButton } from '../components/common/ExportButton'
 import { useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link } from 'react-router-dom'
@@ -10,6 +11,11 @@ import { productDefinition } from '../components/products/productDefinition'
 import { userDefinition } from '../components/common/userDefinition'
 import { useData } from '../hooks/useData'
 import { useToast } from '../hooks/useToast'
+
+const inventoryFields = {
+  Product: 'name', SKU: 'sku', 'In stock': 'quantity', 'Minimum stock': 'minimum',
+  Status: row => row.quantity <= row.minimum ? 'Low stock' : 'In stock',
+}
 
 const definitions = {
   products: productDefinition,
@@ -30,13 +36,15 @@ export function Catalog({ kind }) {
   const [revision, setRevision] = useState(0)
   const toast = useToast()
   const inventory = kind === 'inventory'
-  const result = useData('/' + kind, { q, page, category: kind === 'products' ? category : '', ...(inventory ? { low: filter } : { active: filter }) }, revision)
+  const filters = inventory ? { q, ...(filter && { low: filter }) } : { q, active: filter, category: kind === 'products' ? category : '' }
+  const result = useData('/' + kind, { ...filters, page }, revision)
   const columns = [...definition.columns]
   if (!inventory) columns.push(['Status', (row) => <Badge value={row.active ? 'Active' : 'Inactive'} />])
   if (canEdit) columns.push(['Actions', (row) => <div className="row-actions"><button className="text-button" onClick={() => setEditor({ row })}>{inventory ? 'Adjust' : 'Edit'}</button>{['products', 'customers'].includes(kind) && row.active && <button className="text-button red" onClick={() => setEditor({ row: { ...row, remove: true } })}>Deactivate</button>}</div>])
   return <><Heading title={definition.title} description={definition.description} action={inventory ? <Link className="button secondary" to="/history">Stock history</Link> : canEdit && <button className="button" onClick={() => setEditor({})}><Plus size={18} />Add {definition.singular}</button>} />
     <section className="panel"><div className="filters"><label className="search"><Search size={18} /><input aria-label={`Search ${kind}`} placeholder={`Search ${kind}…`} value={q} onChange={(event) => { setQuery(event.target.value); setPage(1) }} /></label>
       <select aria-label="Filter status" value={filter} onChange={(event) => { setFilter(event.target.value); setPage(1) }}><option value="">All statuses</option><option value="true">{inventory ? 'Low stock' : 'Active'}</option>{!inventory && <option value="false">Inactive</option>}</select>
+      {inventory && role === 'admin' && <ExportButton path="/inventory" filters={filters} columns={inventoryFields} name="inventory" disabled={!result.data?.total} />}
       {kind === 'products' && <input aria-label="Filter by category" placeholder="Category" value={category} onChange={(event) => { setCategory(event.target.value); setPage(1) }} />}
     </div><State {...result}><Table columns={columns} rows={result.data?.items} /><Pager data={result.data} page={page} setPage={setPage} /></State></section>
     {editor && <RecordEditor kind={kind} definition={definition} row={editor.row} close={() => setEditor(null)} saved={(text) => { setEditor(null); setRevision(revision + 1); toast(text) }} />}
