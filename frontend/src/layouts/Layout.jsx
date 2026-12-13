@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Boxes, ChevronRight, ClipboardCheck, History, LayoutDashboard, LogOut, Menu, Package, PanelLeftClose, Settings, ShoppingCart, Users, Warehouse } from 'lucide-react'
@@ -18,6 +18,25 @@ const navigation = [
 export function Layout() {
   const [collapsed, setCollapsed] = useState(false)
   const [open, setOpen] = useState(false)
+  const menu = useRef(null)
+  const sidebar = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const desktop = window.matchMedia('(min-width: 900px)')
+    const close = () => setOpen(false)
+    const escape = (event) => {
+      if (event.key === 'Escape') close()
+    }
+    sidebar.current.querySelector('a.active, nav a')?.focus()
+    desktop.addEventListener('change', close)
+    document.addEventListener('keydown', escape)
+    const trigger = menu.current
+    return () => {
+      desktop.removeEventListener('change', close)
+      document.removeEventListener('keydown', escape)
+      if (!desktop.matches) trigger?.focus()
+    }
+  }, [open])
   const user = useSelector((state) => state.auth.user)
   const location = useLocation()
   const navigate = useNavigate()
@@ -27,10 +46,10 @@ export function Layout() {
   }
   return <div className={`layout ${collapsed ? 'collapsed' : ''}`}>
     {open && <button className="overlay" aria-label="Close navigation" onClick={() => setOpen(false)} />}
-    <aside className={`sidebar ${open ? 'open' : ''}`}><Link className="brand" to="/" onClick={() => setOpen(false)}><Boxes size={27} /><span>StockFlow</span></Link>
-      <nav aria-label="Main navigation">{navigation.filter(([, , , roles]) => !roles || roles.includes(user.role)).map(([path, label, Icon]) => <NavLink title={label} key={path} to={path} end={path === '/'} onClick={() => setOpen(false)}><Icon size={19} /><span>{label}</span></NavLink>)}</nav>
-      <button className="collapse-button" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><PanelLeftClose size={18} /><span>Collapse sidebar</span></button>
+    <aside ref={sidebar} id="sidebar" className={`sidebar ${open ? 'open' : ''}`}><Link aria-label="StockFlow" className="brand" to="/" onClick={() => setOpen(false)}><Boxes size={27} /><span>StockFlow</span></Link>
+      <nav aria-label="Main navigation">{navigation.filter(([, , , roles]) => !roles || roles.includes(user.role)).map(([path, label, Icon]) => <NavLink aria-label={label} title={label} key={path} to={path} end={path === '/'} onClick={() => setOpen(false)}><Icon size={19} /><span>{label}</span></NavLink>)}</nav>
+      <button aria-controls="sidebar" aria-expanded={!collapsed} className="collapse-button" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><PanelLeftClose size={18} /><span>Collapse sidebar</span></button>
     </aside>
-    <div className="workspace"><header className="topbar"><button className="icon mobile-menu" aria-label="Open navigation" aria-expanded={open} onClick={() => setOpen(!open)}><Menu size={22} /></button><div className="breadcrumb"><Link to="/">Workspace</Link><ChevronRight size={15} /><strong>{title}</strong></div><div className="profile"><span className="avatar">{user.name.slice(0, 1)}</span><div><strong>{user.name}</strong><small>{user.role}</small></div><button className="icon" onClick={logout} aria-label="Sign out" title="Sign out"><LogOut size={19} /></button></div></header><main className="content"><Outlet /></main></div>
+    <div className="workspace" inert={open}><header className="topbar"><button ref={menu} aria-controls="sidebar" className="icon mobile-menu" aria-label="Open navigation" aria-expanded={open} onClick={() => setOpen(!open)}><Menu size={22} /></button><div className="breadcrumb"><Link to="/">Workspace</Link><ChevronRight size={15} /><strong>{title}</strong></div><div className="profile"><span className="avatar">{user.name.slice(0, 1)}</span><div><strong>{user.name}</strong><small>{user.role}</small></div><button className="icon" onClick={logout} aria-label="Sign out" title="Sign out"><LogOut size={19} /></button></div></header><main className="content"><Outlet /></main></div>
   </div>
 }
