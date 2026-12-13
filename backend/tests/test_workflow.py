@@ -211,3 +211,84 @@ def test_period_comparison(setup):
     assert personal["metrics"]["average_order_value"] == "0.00"
     assert client.get(url + "&category=Unknown", headers=manager).json()["comparison"]["orders"] == 0
     assert client.get("/api/dashboard?all_time=true", headers=manager).json()["metrics"]["orders"] == 3
+
+def test_stock_history_filters_and_paging(setup):
+    client, sessions, headers = setup
+    admin = headers("admin")
+    sales = headers("sales")
+    path = "/api/inventory/history"
+    assert client.get(path, headers=sales).status_code == 403
+    assert client.get(path + "/products", headers=sales).status_code == 403
+    for kind, quantity in [("in", 3), ("out", 1), ("set", 8)]:
+        response = client.post("/api/inventory/1/adjust", headers=admin, json={
+            "kind": kind, "quantity": quantity, "minimum": 2, "reason": "Stock check",
+        })
+        assert response.status_code == 200, response.text
+    assert submit(client, sales, 1).status_code == 201
+    with sessions.begin() as db:
+        for movement, day in zip(db.scalars(select(Movement).order_by(Movement.id)), [1, 2, 2, 3]):
+            movement.created_at = datetime(2025, 2, day, 23, 59, 59)
+        db.get(Product, 1).active = False
+    assert client.get(path + "/products", headers=admin).json()[0]["sku"] == "SKU-1"
+    def report(**params):
+        response = client.get(path, params=params, headers=admin)
+        assert response.status_code == 200, response.text
+        return response.json()
+    assert [row["movement_type"] for row in report()["items"]] == ["sale", "unchanged", "out", "in"]
+    filters = dict(start="2025-02-02", end="2025-02-02", product_id=1, category="Office", size=1)
+    first = report(**filters)
+    assert first["total"] == 2
+    assert first["items"][0]["movement_type"] == "unchanged"
+    assert report(**filters, page=2)["items"][0]["movement_type"] == "out"
+    assert report(**filters, movement_type="out")["total"] == 1
+    assert report(movement_type="out")["total"] == 1
+    assert report(category="Other")["total"] == 0
+    assert report(product_id=2)["total"] == 0
+    assert report(start="2025-02-03")["total"] == 1
+    assert report(end="2025-02-01")["total"] == 1
+    assert client.get(path + "?start=2025-02-02&end=2025-02-01", headers=admin).status_code == 422
+
+def test_csv_import_validation_and_access(setup):
+    client, sessions, headers = setup
+    admin = headers("admin")
+    path = "/api/products/import?filename=products.csv"
+    def upload(content, auth=admin, url=path):
+        return client.post(url, content=content, headers={**auth, "Content-Type": "text/csv"})
+    for role in ("sales", "manager"):
+        assert upload("test", headers(role)).status_code == 403
+    assert upload("abc", url=path + ".exe").status_code == 415
+    assert upload(b"x" * 1048577).status_code == 413
+    header = "sku,name,category,price\n"
+    for invalid in [b"\xff", "", header, "sku,name,name,price", header + '"unclosed', header + "a,b,c,2\n" * 501]:
+        assert upload(invalid).status_code == 422
+    data = upload(header + "good,Chair,Office,2\nsku-1,X,Y,2\nA,X,Y,-3\na,X,Y,1\nmissing,X\n").json()
+    assert data["invalid"] == 4 and data["preview"] is None
+    assert data["rows"][1]["line"] == 3
+    assert "already exists" in data["rows"][1]["errors"][0]
+    assert len(data["rows"][2]["errors"]) == 2
+    assert "Duplicate" in data["rows"][3]["errors"][0]
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(Product)) == 1
+
+def test_csv_confirmation_and_rollback(setup, monkeypatch):
+    client, sessions, headers = setup
+    auth = {**headers("admin"), "Content-Type": "text/csv"}
+    path = "/api/products/import?filename=catalog.csv"
+    text = '\ufeffsku,name,category,price,description,active\r\nA,Desk,Office,15.25,"Wood, oak",true\r\nB,Pen,Office,3,,false'
+    def send(preview=None, content=text):
+        return client.post(path + ("&preview=" + preview if preview else ""), content=content.encode(), headers=auth)
+    result = send().json()
+    token = result["preview"]
+    assert token and result["rows"][0]["fields"]["description"] == "Wood, oak"
+    assert send(token, text.replace("Desk", "Lamp")).status_code == 409
+    with monkeypatch.context() as patch:
+        patch.setattr("product_import.Inventory", lambda product_id: Inventory(product_id=product_id, quantity=-1))
+        assert send(token).status_code == 409
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(Product)) == 1
+        assert db.scalar(select(func.count()).select_from(Inventory)) == 1
+    assert send(token).json() == {"imported": 2}
+    assert send(token).json()["invalid"] == 2
+    with sessions() as db:
+        rows = db.execute(select(Product.sku, Product.active, Inventory.quantity).join(Inventory).where(Product.sku.in_(["A", "B"])).order_by(Product.sku)).all()
+        assert rows == [("A", True, 0), ("B", False, 0)]

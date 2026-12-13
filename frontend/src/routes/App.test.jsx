@@ -56,3 +56,30 @@ test('order form sends selected products and quantities with a submission key', 
   await waitFor(() => expect(post).toHaveBeenCalledWith('/orders', { customer_id: 4, items: [{ product_id: 7, quantity: 2 }] }, { headers: { 'Idempotency-Key': expect.any(String) } }))
   expect(await screen.findByText('Order saved')).toBeTruthy()
 })
+
+test('stock history preserves filters across pages and resets to the first page', async () => {
+  const product = { id: 7, name: 'Desk', category: 'Office', sku: 'D7' }
+  const get = vi.spyOn(api, 'get').mockImplementation(async path => ({
+    data: path.endsWith('/products') ? [product] : {
+      total: 16, size: 15, items: [{ ...product, created_at: '2025-02-02T23:59:59', movement_type: 'out', change: -2, balance: 8, reason: 'Adjustment' }],
+    },
+  }))
+  store.dispatch({ type: 'auth/authenticated', payload: { user: { name: 'Admin', role: 'admin' } } })
+  try {
+    renderAt('/history', <App />)
+    await screen.findByRole('option', { name: 'Desk (D7)' })
+    for (const [label, value] of [['From (UTC)', '2025-02-01'], ['To (UTC)', '2025-02-02'], ['Product', '7'], ['Category', 'Office'], ['Movement type', 'out']]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    }
+    fireEvent.click(screen.getByText('Apply filters'))
+    const query = '/inventory/history?start=2025-02-01&end=2025-02-02&product_id=7&category=Office&movement_type=out&page='
+    await waitFor(() => expect(get).toHaveBeenLastCalledWith(query + '1', expect.anything()))
+    fireEvent.click(await screen.findByLabelText('Next page'))
+    await waitFor(() => expect(get).toHaveBeenLastCalledWith(query + '2', expect.anything()))
+    fireEvent.click(screen.getByText('Reset filters'))
+    await waitFor(() => expect(get).toHaveBeenLastCalledWith('/inventory/history?page=1', expect.anything()))
+    expect(screen.getByLabelText('Product').value).toBe('')
+  } finally {
+    store.dispatch({ type: 'auth/cleared' })
+  }
+})
