@@ -1,0 +1,44 @@
+import { useState } from 'react'
+import { useSelector } from 'react-redux'
+import { Link } from 'react-router-dom'
+import { Plus, Search } from 'lucide-react'
+import { RecordEditor } from '../components/common/RecordEditor'
+import { Badge, Heading, Pager, State, Table } from '../components/common/ui'
+import { customerDefinition } from '../components/customers/customerDefinition'
+import { inventoryDefinition } from '../components/inventory/inventoryDefinition'
+import { productDefinition } from '../components/products/productDefinition'
+import { userDefinition } from '../components/common/userDefinition'
+import { useData } from '../hooks/useData'
+import { useToast } from '../hooks/useToast'
+
+const definitions = {
+  products: productDefinition,
+  customers: customerDefinition,
+  users: userDefinition,
+  inventory: inventoryDefinition,
+}
+
+export function Catalog({ kind }) {
+  const definition = definitions[kind]
+  const role = useSelector((state) => state.auth.user.role)
+  const canEdit = role === 'admin' || (role === 'sales executive' && kind === 'customers')
+  const [page, setPage] = useState(1)
+  const [q, setQuery] = useState('')
+  const [filter, setFilter] = useState('')
+  const [category, setCategory] = useState('')
+  const [editor, setEditor] = useState(null)
+  const [revision, setRevision] = useState(0)
+  const toast = useToast()
+  const inventory = kind === 'inventory'
+  const result = useData('/' + kind, { q, page, category: kind === 'products' ? category : '', ...(inventory ? { low: filter } : { active: filter }) }, revision)
+  const columns = [...definition.columns]
+  if (!inventory) columns.push(['Status', (row) => <Badge value={row.active ? 'Active' : 'Inactive'} />])
+  if (canEdit) columns.push(['Actions', (row) => <div className="row-actions"><button className="text-button" onClick={() => setEditor({ row })}>{inventory ? 'Adjust' : 'Edit'}</button>{['products', 'customers'].includes(kind) && row.active && <button className="text-button red" onClick={() => setEditor({ row: { ...row, remove: true } })}>Deactivate</button>}</div>])
+  return <><Heading title={definition.title} description={definition.description} action={inventory ? <Link className="button secondary" to="/history">Stock history</Link> : canEdit && <button className="button" onClick={() => setEditor({})}><Plus size={18} />Add {definition.singular}</button>} />
+    <section className="panel"><div className="filters"><label className="search"><Search size={18} /><input aria-label={`Search ${kind}`} placeholder={`Search ${kind}…`} value={q} onChange={(event) => { setQuery(event.target.value); setPage(1) }} /></label>
+      <select aria-label="Filter status" value={filter} onChange={(event) => { setFilter(event.target.value); setPage(1) }}><option value="">All statuses</option><option value="true">{inventory ? 'Low stock' : 'Active'}</option>{!inventory && <option value="false">Inactive</option>}</select>
+      {kind === 'products' && <input aria-label="Filter by category" placeholder="Category" value={category} onChange={(event) => { setCategory(event.target.value); setPage(1) }} />}
+    </div><State {...result}><Table columns={columns} rows={result.data?.items} /><Pager data={result.data} page={page} setPage={setPage} /></State></section>
+    {editor && <RecordEditor kind={kind} definition={definition} row={editor.row} close={() => setEditor(null)} saved={(text) => { setEditor(null); setRevision(revision + 1); toast(text) }} />}
+  </>
+}

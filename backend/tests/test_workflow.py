@@ -1,0 +1,186 @@
+import os
+from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
+from threading import Barrier
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import sessionmaker
+from db import Base, config, database
+from main import app
+from models import Approval, Customer, Inventory, Movement, Order, Outbox, Product, User
+from security import passwords
+
+@pytest.fixture
+def setup(tmp_path, monkeypatch):
+    mysql_url = os.getenv("STOCKFLOW_TEST_MYSQL_URL")
+    engine = create_engine(mysql_url or f"sqlite:///{tmp_path / 'test.db'}",
+                           **({"isolation_level": "READ COMMITTED"} if mysql_url else {}))
+    if mysql_url:
+        from sqlalchemy import inspect
+        assert engine.url.database and engine.url.database.endswith("_test")
+        assert not inspect(engine).get_table_names(), "Use an empty dedicated test database"
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(engine)
+    monkeypatch.setattr(config, "jwt_secret", "test-only-key-with-at-least-32-characters")
+    monkeypatch.setattr(config, "email_mode", "disabled")
+    with sessions.begin() as db:
+        for role, name in [("sales executive", "sales"), ("sales executive", "other"), ("manager", "manager"), ("admin", "admin")]:
+            db.add(User(name=name, email=f"{name}@stockflow.example.com", role=role,
+                        password_hash=passwords.hash("workflow-test-password")))
+        db.add(Customer(name="Customer", email="buyer@example.com", phone="1234567890", company="", address=""))
+        db.add(Product(name="Product", sku="SKU-1", category="Office", description="", price=Decimal("25000")))
+        db.flush()
+        db.add(Inventory(product_id=1, quantity=6, minimum=1))
+
+    def override():
+        with sessions() as session:
+            yield session
+
+    app.dependency_overrides[database] = override
+    with TestClient(app, raise_server_exceptions=False) as client:
+        def headers(name):
+            result = client.post("/api/auth/login", json={"email": f"{name}@stockflow.example.com", "password": "workflow-test-password"})
+            assert result.status_code == 200, result.text
+            return {"Authorization": "Bearer " + result.json()["access_token"]}
+
+        yield client, sessions, headers
+    app.dependency_overrides.clear()
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+def submit(client, headers, quantity, key=None):
+    return client.post("/api/orders", headers={**headers, **({"Idempotency-Key": key} if key else {})},
+                       json={"customer_id": 1, "items": [{"product_id": 1, "quantity": quantity}]})
+
+def balance(sessions):
+    with sessions() as db:
+        return db.scalar(select(Inventory.quantity))
+
+def test_login_and_authorization(setup):
+    client, _, headers = setup
+    assert client.get("/api/auth/me").status_code == 401
+    assert client.post("/api/auth/login", json={"email": "sales@stockflow.example.com", "password": "incorrect"}).status_code == 401
+    token = headers("sales")
+    assert client.get("/api/auth/me", headers=token).json()["role"] == "sales executive"
+    assert client.get("/api/approvals", headers=token).status_code == 403
+    order = submit(client, token, 1).json()
+    assert client.get(f"/api/orders/{order['id']}", headers=headers("other")).status_code == 404
+    assert client.post("/api/auth/logout", headers=token).status_code == 204
+    assert client.get("/api/auth/me", headers=token).status_code == 401
+
+def test_quantity_stock_threshold_and_retry(setup):
+    client, sessions, headers = setup
+    sales = headers("sales")
+    assert submit(client, sales, 0).status_code == 422
+    assert submit(client, sales, 7).status_code == 409
+    first = submit(client, sales, 2, "retry-key")
+    assert first.status_code == 201, first.text
+    assert first.json()["status"] == "completed"
+    assert submit(client, sales, 2, "retry-key").json()["id"] == first.json()["id"]
+    assert balance(sessions) == 4
+
+@pytest.mark.parametrize("action, status, quantity", [("approve", "completed", 3), ("reject", "rejected", 6)])
+def test_review_and_duplicate_decision(setup, action, status, quantity):
+    client, sessions, headers = setup
+    order = submit(client, headers("sales"), 3).json()
+    assert order["status"] == "pending"
+    assert balance(sessions) == 6
+    path = f"/api/approvals/{order['id']}"
+    reviewer = headers("manager")
+    payload = {"action": action, "remarks": "Reviewed with operations"}
+    result = client.post(path, headers=reviewer, json=payload)
+    assert result.status_code == 200, result.text
+    assert result.json()["status"] == status
+    assert client.post(path, headers=reviewer, json=payload).status_code == 409
+    assert balance(sessions) == quantity
+    with sessions() as db:
+        assert db.scalar(select(func.count(Outbox.id))) == 2
+        assert set(db.scalars(select(Outbox.status))) == {"pending"}
+
+def test_approval_revalidates_stock(setup):
+    client, sessions, headers = setup
+    order = submit(client, headers("sales"), 3).json()
+    assert client.post("/api/inventory/1/adjust", headers=headers("admin"),
+                       json={"kind": "out", "quantity": 4, "reason": "Damaged stock"}).status_code == 200
+    result = client.post(f"/api/approvals/{order['id']}", headers=headers("manager"),
+                         json={"action": "approve", "remarks": "Review"})
+    assert result.status_code == 409
+    with sessions() as db:
+        assert db.scalar(select(Approval.status)) == "pending"
+        assert db.scalar(select(Order.status)) == "pending"
+        assert db.scalar(select(func.count(Movement.id))) == 1
+        assert db.scalar(select(func.count(Outbox.id))) == 1
+
+def test_transaction_rolls_back_after_stock_flush(setup, monkeypatch):
+    from orders import complete
+    client, sessions, headers = setup
+
+    def fail(db, *args):
+        complete(db, *args)
+        db.flush()
+        raise RuntimeError("Forced transaction failure")
+
+    monkeypatch.setattr("orders.complete", fail)
+    assert submit(client, headers("sales"), 1).status_code == 500
+    assert balance(sessions) == 6
+    with sessions() as db:
+        assert db.scalar(select(func.count(Order.id))) == 0
+        assert db.scalar(select(func.count(Movement.id))) == 0
+
+@pytest.mark.skipif(not os.getenv("STOCKFLOW_TEST_MYSQL_URL"), reason="Requires an empty dedicated MySQL test database")
+def test_concurrent_orders_cannot_oversell(setup):
+    client, sessions, headers = setup
+    with sessions.begin() as db:
+        db.get(Inventory, 1).quantity = 3
+        db.add(Customer(name="Other customer", email="other@example.com", phone="1234567890", company="", address=""))
+    accounts = [headers("sales"), headers("other")]
+    barrier = Barrier(2)
+
+    def purchase(index):
+        with TestClient(app) as worker:
+            barrier.wait(timeout=10)
+            return worker.post("/api/orders", headers=accounts[index],
+                               json={"customer_id": index + 1, "items": [{"product_id": 1, "quantity": 2}]}).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(purchase, range(2))) == [201, 409]
+    assert balance(sessions) == 1
+
+
+def test_dashboard_totals_filters_and_role_scope(setup):
+    client, _, headers = setup
+    first = headers("sales")
+    other = headers("other")
+    manager = headers("manager")
+    assert submit(client, first, 2).status_code == 201
+    assert submit(client, other, 3).status_code == 201
+    response = client.get("/api/dashboard?category=Office&customer_id=1", headers=manager)
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert Decimal(report["metrics"]["revenue"]) == Decimal("50000")
+    assert report["metrics"]["orders"] == 2
+    assert report["metrics"]["completed"] == 1
+    assert report["metrics"]["pending"] == 1
+    assert report["metrics"]["units"] == 4
+    assert report["top"][0]["value"] == 2
+    personal = client.get("/api/dashboard", headers=other).json()["metrics"]
+    assert personal["orders"] == 1
+    assert personal["units"] is None
+    assert Decimal(personal["revenue"]) == 0
+    assert client.get("/api/dashboard?category=Unknown", headers=manager).json()["metrics"]["orders"] == 0
+    assert client.get("/api/dashboard?start=2000-01-01&end=2000-01-02", headers=manager).json()["metrics"]["orders"] == 0
+
+def test_local_email_outbox_retries_without_stock_changes(setup, monkeypatch):
+    client, sessions, headers = setup
+    monkeypatch.setattr("mail.Session", sessions)
+    assert submit(client, headers("sales"), 3).status_code == 201
+    monkeypatch.setattr(config, "email_mode", "local")
+    admin = headers("admin")
+    for _ in range(2):
+        assert client.post("/api/settings/outbox/retry", headers=admin).status_code == 204
+    assert balance(sessions) == 6
+    outbox = client.get("/api/settings/outbox", headers=admin).json()["items"]
+    assert len(outbox) == 1
+    assert outbox[0]["status"] == "simulated"
+    assert outbox[0]["attempts"] == 1
