@@ -126,6 +126,7 @@ td { border-bottom: 1px solid var(--grid); }
 .metric:has(.warning) strong { color: var(--red-mid); }
 .metric strong { font-variant-numeric: tabular-nums; letter-spacing: -.025em; font-size: clamp(1rem, 2.2vw, 1.58rem); color: var(--blue); overflow-wrap: anywhere; }
 .charts { display: grid; grid-template-columns: minmax(0, 1fr); }
+.chart-placeholder { min-height: 1080px; }
 .chart-panel .empty { display: grid; place-items: center; min-height: 180px; }
 .chart .recharts-cartesian-axis-tick-value { fill: var(--muted); font-size: .7rem; }
 .chart .recharts-cartesian-axis-line, .chart .recharts-cartesian-axis-tick-line { stroke: var(--line); }
@@ -166,6 +167,32 @@ dialog::backdrop { background: var(--overlay); }
 .login-form form { display: grid; gap: 14px; margin: auto; width: min(100%, 370px); }
 .login-form .button { width: 100%; min-height: 44px; }
 .login-form h2 { font-size: 1.75rem; }
+.skip-link { position: fixed; top: 8px; left: 8px; z-index: 10; padding: 12px; background: var(--surface); border-radius: 8px; transform: translateY(-150%); }
+.skip-link:focus { transform: none; }
+.table-scroll:focus-visible, .content:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.table-scroll { overscroll-behavior-inline: contain; }
+.empty { display: grid; justify-items: center; gap: 8px; }
+.empty p { max-width: 44ch; }
+.lookup, .search, .order-line, .profile, .profile > div, .breadcrumb, .filters > * { min-width: 0; }
+.profile strong, .breadcrumb strong, .toast, .page-heading h1, .line-price { overflow-wrap: anywhere; }
+.toast { max-width: calc(100% - 24px); }
+.pager { flex-wrap: wrap; }
+body:has(dialog[open], .sidebar.open) { overflow: hidden; }
+@media (max-width: 599px) {
+  .filters > *, .page-heading > .button { flex: 1 1 100%; width: 100%; }
+  .filters .search { flex-basis: 100%; }
+  .field, .order-line, .lookup, .form-stack { grid-template-columns: minmax(0, 1fr); }
+  .field > :is(input:not([type=checkbox]), textarea, select) { width: 100%; }
+  .button, .icon, .text-button, input:not([type=checkbox]), select { min-height: 44px; }
+  .icon { width: 44px; }
+  input, select, textarea { font-size: 1rem; }
+  .dashboard-filters .button { flex-basis: 100%; }
+  .order-total { justify-content: space-between; }
+  .order-line > .icon { justify-self: end; }
+  .sidebar nav a { min-height: 44px; }
+  .login-form, .login-banner { padding: 20px; min-width: 0; }
+  .login-form form { grid-template-columns: minmax(0, 1fr); }
+}
 @media (min-width: 600px) {
   .logout-dialog { right: 22px; }
   .topbar, .content { padding-left: 22px; padding-right: 22px; }
@@ -174,6 +201,7 @@ dialog::backdrop { background: var(--overlay); }
   .hero-icon { display: grid; place-items: center; width: 164px; height: 117px; color: var(--art); }
   .breadcrumb>a, .breadcrumb>svg, .profile>div { display: block; }
   .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .chart-placeholder { min-height: 680px; }
   .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--gap); }
   .order-line { grid-template-columns: minmax(135px, 1fr) 80px minmax(105px, auto) auto; }
   .login { grid-template-columns: 1fr 1fr; }

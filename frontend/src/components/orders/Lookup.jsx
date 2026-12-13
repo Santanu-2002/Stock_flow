@@ -12,6 +12,7 @@ export function Lookup({ endpoint, label, selected, onSelect, excluded = [] }) {
       <option value="">Choose {label.toLowerCase()}</option>{selected && !items.some((item) => item.id === selected.id) && <option value={selected.id}>{selected.name}</option>}
       {items.map((item) => <option key={item.id} value={item.id}>{item.name}{item.sku ? ` · ${item.sku}` : ''}</option>)}
     </select></Field>
+    {data.data?.total === 0 && <small role="status">{q ? 'No matches. Try a shorter search.' : 'No active records available.'}</small>}
     {data.error && <p className="error" role="alert">{data.error}</p>}
     {data.data?.total > 20 && <Pager data={data.data} page={page} setPage={setPage} />}
   </div>
