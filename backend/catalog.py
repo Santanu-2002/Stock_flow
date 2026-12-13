@@ -108,7 +108,7 @@ def inventory(q: str = "", low: bool = False, number: int = Query(1, alias="page
     statement = select(Inventory, Product.name, Product.sku).join(Product).where(search_by(q, Product.name, Product.sku))
     if low:
         statement = statement.where(Inventory.quantity <= Inventory.minimum, Product.active.is_(True))
-    return page(db, statement.order_by(Product.name), number, size,
+    return page(db, statement.order_by(Product.name, Inventory.id), number, size,
                 lambda row: {**record(row[0]), "name": row[1], "sku": row[2]}, tuples=True)
 
 @router.post("/inventory/{product_id}/adjust")
