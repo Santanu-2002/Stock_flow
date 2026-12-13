@@ -2,11 +2,12 @@ import { ExportButton } from '../components/common/ExportButton'
 import { useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link } from 'react-router-dom'
-import { Plus, Search } from 'lucide-react'
+import { Plus, Search, Upload } from 'lucide-react'
 import { RecordEditor } from '../components/common/RecordEditor'
 import { Badge, Heading, Pager, State, Table } from '../components/common/ui'
 import { customerDefinition } from '../components/customers/customerDefinition'
 import { inventoryDefinition } from '../components/inventory/inventoryDefinition'
+import { ProductImport } from '../components/products/ProductImport'
 import { productDefinition } from '../components/products/productDefinition'
 import { userDefinition } from '../components/common/userDefinition'
 import { useData } from '../hooks/useData'
@@ -32,6 +33,7 @@ export function Catalog({ kind }) {
   const [q, setQuery] = useState('')
   const [filter, setFilter] = useState('')
   const [category, setCategory] = useState('')
+  const [importing, setImporting] = useState(false)
   const [editor, setEditor] = useState(null)
   const [revision, setRevision] = useState(0)
   const toast = useToast()
@@ -44,9 +46,16 @@ export function Catalog({ kind }) {
   return <><Heading title={definition.title} description={definition.description} action={inventory ? <Link className="button secondary" to="/history">Stock history</Link> : canEdit && <button className="button" onClick={() => setEditor({})}><Plus size={18} />Add {definition.singular}</button>} />
     <section className="panel"><div className="filters"><label className="search"><Search size={18} /><input aria-label={`Search ${kind}`} placeholder={`Search ${kind}…`} value={q} onChange={(event) => { setQuery(event.target.value); setPage(1) }} /></label>
       <select aria-label="Filter status" value={filter} onChange={(event) => { setFilter(event.target.value); setPage(1) }}><option value="">All statuses</option><option value="true">{inventory ? 'Low stock' : 'Active'}</option>{!inventory && <option value="false">Inactive</option>}</select>
+      {kind === 'products' && role === 'admin' && <button className="button secondary" onClick={() => setImporting(true)}><Upload size={17} />Import CSV</button>}
       {inventory && role === 'admin' && <ExportButton path="/inventory" filters={filters} columns={inventoryFields} name="inventory" disabled={!result.data?.total} />}
       {kind === 'products' && <input aria-label="Filter by category" placeholder="Category" value={category} onChange={(event) => { setCategory(event.target.value); setPage(1) }} />}
     </div><State {...result}><Table columns={columns} rows={result.data?.items} /><Pager data={result.data} page={page} setPage={setPage} /></State></section>
+    {importing && kind === 'products' && role === 'admin' && <ProductImport close={() => setImporting(false)} saved={text => {
+      setImporting(false)
+      setPage(1)
+      setRevision(value => value + 1)
+      toast(text)
+    }} />}
     {editor && <RecordEditor kind={kind} definition={definition} row={editor.row} close={() => setEditor(null)} saved={(text) => { setEditor(null); setRevision(revision + 1); toast(text) }} />}
   </>
 }

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import case, select
 from db import database
 from models import Customer, Inventory, Movement, Product, User
+from product_import import csv_upload, import_products
 from schemas import Adjustment, CustomerInput, ProductInput, UserInput
 from security import admin, catalog, current, passwords
 from views import fetch, page, record, search_by
@@ -39,6 +40,10 @@ def products(q: str = "", category: str = "", active: bool | None = None,
         statement = statement.where(Product.active == active)
     return page(db, statement.order_by(Product.id.desc()), number, size,
                 lambda row: {**record(row[0]), "quantity": row[1]}, tuples=True)
+
+@router.post("/products/import")
+def bulk_products(preview: str | None = None, user=Depends(admin), text=Depends(csv_upload), db=Depends(database)):
+    return import_products(db, text, preview)
 
 @router.post("/products", status_code=201)
 def new_product(data: ProductInput, db=Depends(database), user=Depends(admin)):

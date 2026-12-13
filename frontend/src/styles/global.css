@@ -157,6 +157,16 @@ dialog { width: min(95vw, 520px); max-height: 90vh; padding: 17px; border: 1px s
 .logout-dialog p { margin: 8px 0 var(--gap); font-size: .9rem; }
 .button.cancel { color: var(--blue); background: var(--surface); border-color: var(--line); }
 .button.cancel:hover:not(:disabled) { background: var(--pale); }
+dialog:has(.product-import) { width: min(95vw, 960px); }
+.product-import { grid-template-columns: minmax(0, 1fr); font-size: .88rem; }
+.product-import .sample-download { display: flex; align-items: center; gap: 6px; justify-self: start; }
+.product-import .section-heading { margin: 0; }
+.product-import .table-scroll { max-height: 40vh; overflow: auto; }
+.product-import th { position: sticky; top: 0; }
+.product-import td { overflow-wrap: anywhere; min-width: 86px; vertical-align: top; }
+.product-import td:first-child { min-width: 44px; }
+.product-import td:nth-child(2), .product-import td:last-child { min-width: 150px; }
+.product-import .invalid-row { background: var(--alert-bg); color: var(--red-dark); }
 dialog::backdrop { background: var(--overlay); }
 .dialog-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
 .toast { position: fixed; z-index: 9; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 9px; color: var(--surface); background: var(--blue-dark); box-shadow: 0 5px 20px var(--shadow-deep); }
