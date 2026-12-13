@@ -1,12 +1,13 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, Boxes, ChartNoAxesCombined, CircleCheck, CircleX, ClipboardCheck, IndianRupee, Layers, Package, Receipt, ShoppingCart, Users } from 'lucide-react'
 import { Field, State, Table } from '../components/common/ui'
-import { Chart } from '../components/dashboard/Chart'
 import { orderColumns } from '../components/orders/orderColumns'
 import { useData } from '../hooks/useData'
 import { money, number } from '../utils/format'
+
+const Chart = lazy(() => import('../components/dashboard/Chart').then(module => ({ default: module.Chart })))
 
 const indicators = [
   ['revenue', 'Sales revenue', IndianRupee], ['orders', 'Total orders', ShoppingCart],
@@ -84,8 +85,10 @@ export default function Dashboard() {
       <button className="button">Apply filters</button>
     </form>
     <State {...result}>{data && <><Metrics metrics={data.metrics} period={data.period} comparison={data.comparison} />
-      <div className="charts primary-charts"><Chart title="Sales over time" subtitle="Revenue from completed orders" rows={data.timeline} kind="sales" /><Chart title="Order status" subtitle="Orders by current status" rows={data.statuses} kind="status" /></div>
-      <div className="charts"><Chart title="Category sales" subtitle="Completed revenue by product category" rows={data.categories} kind="category" /><Chart title="Top-selling products" subtitle="Products ranked by units sold" rows={data.top} kind="top" /></div>
+      <Suspense fallback={<section className="panel chart-placeholder"><State loading /></section>}>
+        <div className="charts primary-charts"><Chart title="Sales over time" subtitle="Revenue from completed orders" rows={data.timeline} kind="sales" /><Chart title="Order status" subtitle="Orders by current status" rows={data.statuses} kind="status" /></div>
+        <div className="charts"><Chart title="Category sales" subtitle="Completed revenue by product category" rows={data.categories} kind="category" /><Chart title="Top-selling products" subtitle="Products ranked by units sold" rows={data.top} kind="top" /></div>
+      </Suspense>
       <section className="panel"><div className="section-heading"><h2>Recent orders</h2><Link className="text-button" to="/orders">View orders</Link></div><Table rows={data.recent} columns={orderColumns} empty="No orders for the selected filters." /></section>
       <section className="panel"><div className="section-heading"><h2>Pending approvals</h2>{user.role === 'manager' && <Link className="text-button" to="/approvals">Review approvals</Link>}</div><Table rows={data.approvals} columns={orderColumns} empty="No orders awaiting approval." /></section>
       {data.metrics.low_stock != null && <section className="panel"><div className="section-heading"><h2>Low-stock products</h2>{user.role === 'admin' && <Link className="text-button" to="/inventory">View inventory</Link>}</div><Table rows={data.low} columns={[[ 'Product', 'name'], ['In stock', 'quantity'], ['Minimum stock', 'minimum']]} empty="No products at or below minimum stock." /></section>}

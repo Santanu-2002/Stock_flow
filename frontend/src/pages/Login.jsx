@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useSelector } from 'react-redux'
 import { Navigate, useLocation } from 'react-router-dom'
 import { ArrowRight, Boxes } from 'lucide-react'
@@ -6,6 +7,9 @@ import { Field } from '../components/common/ui'
 import { useSubmit } from '../hooks/useSubmit'
 
 export function Login() {
+  useEffect(() => {
+    document.title = 'Sign in | StockFlow'
+  }, [])
   const user = useSelector((state) => state.auth.user)
   const location = useLocation()
   const { busy, error, run } = useSubmit()
