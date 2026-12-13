@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from db import Base, now
 
@@ -75,6 +75,10 @@ class Approval(Record, Base):
 
 class Movement(Record, Base):
     __tablename__ = "stock_movements"
+    __table_args__ = (
+        Index("ix_movements_created_id", "created_at", "id"),
+        Index("ix_movements_product_created_id", "product_id", "created_at", "id"),
+    )
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
     actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     order_id: Mapped[int | None] = mapped_column(ForeignKey("sales_orders.id"))

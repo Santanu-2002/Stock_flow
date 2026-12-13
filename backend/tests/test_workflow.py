@@ -211,3 +211,39 @@ def test_period_comparison(setup):
     assert personal["metrics"]["average_order_value"] == "0.00"
     assert client.get(url + "&category=Unknown", headers=manager).json()["comparison"]["orders"] == 0
     assert client.get("/api/dashboard?all_time=true", headers=manager).json()["metrics"]["orders"] == 3
+
+def test_stock_history_filters_and_paging(setup):
+    client, sessions, headers = setup
+    admin = headers("admin")
+    sales = headers("sales")
+    path = "/api/inventory/history"
+    assert client.get(path, headers=sales).status_code == 403
+    assert client.get(path + "/products", headers=sales).status_code == 403
+    for kind, quantity in [("in", 3), ("out", 1), ("set", 8)]:
+        response = client.post("/api/inventory/1/adjust", headers=admin, json={
+            "kind": kind, "quantity": quantity, "minimum": 2, "reason": "Stock check",
+        })
+        assert response.status_code == 200, response.text
+    assert submit(client, sales, 1).status_code == 201
+    with sessions.begin() as db:
+        for movement, day in zip(db.scalars(select(Movement).order_by(Movement.id)), [1, 2, 2, 3]):
+            movement.created_at = datetime(2025, 2, day, 23, 59, 59)
+        db.get(Product, 1).active = False
+    assert client.get(path + "/products", headers=admin).json()[0]["sku"] == "SKU-1"
+    def report(**params):
+        response = client.get(path, params=params, headers=admin)
+        assert response.status_code == 200, response.text
+        return response.json()
+    assert [row["movement_type"] for row in report()["items"]] == ["sale", "unchanged", "out", "in"]
+    filters = dict(start="2025-02-02", end="2025-02-02", product_id=1, category="Office", size=1)
+    first = report(**filters)
+    assert first["total"] == 2
+    assert first["items"][0]["movement_type"] == "unchanged"
+    assert report(**filters, page=2)["items"][0]["movement_type"] == "out"
+    assert report(**filters, movement_type="out")["total"] == 1
+    assert report(movement_type="out")["total"] == 1
+    assert report(category="Other")["total"] == 0
+    assert report(product_id=2)["total"] == 0
+    assert report(start="2025-02-03")["total"] == 1
+    assert report(end="2025-02-01")["total"] == 1
+    assert client.get(path + "?start=2025-02-02&end=2025-02-01", headers=admin).status_code == 422

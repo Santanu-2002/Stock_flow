@@ -95,6 +95,7 @@ p { line-height: 1.5; }
 .text-button.red { color: var(--red-mid); }
 .filters, .dashboard-filters, .actions, .row-actions { display: flex; gap: 9px; flex-wrap: wrap; }
 .filters { margin-bottom: 12px; }
+.history-filters { margin-bottom: var(--gap); }
 .dashboard-filters { align-items: end; gap: 12px; }
 .dashboard-filters .button { flex: auto; }
 .dashboard-filters .field { min-width: 0; flex: 1 1 145px; }

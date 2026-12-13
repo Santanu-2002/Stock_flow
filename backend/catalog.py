@@ -1,5 +1,7 @@
+from datetime import date, timedelta
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import case, select
 from db import database
 from models import Customer, Inventory, Movement, Product, User
 from schemas import Adjustment, CustomerInput, ProductInput, UserInput
@@ -126,8 +128,40 @@ def adjust(product_id: int, data: Adjustment, db=Depends(database), user=Depends
     db.commit()
     return record(entry)
 
+@router.get("/inventory/history/products")
+def history_products(db=Depends(database), user=Depends(admin)):
+    products = select(Product.id, Product.name, Product.sku, Product.category).where(
+        select(Movement.id).where(Movement.product_id == Product.id).exists()
+    ).order_by(Product.name, Product.id)
+    return [dict(row) for row in db.execute(products).mappings()]
+
 @router.get("/inventory/history")
-def history(number: int = Query(1, alias="page", ge=1), size: int = Query(15, ge=1, le=100),
+def history(start: date | None = None, end: date | None = None,
+            product_id: int | None = Query(None, gt=0), category: str = "",
+            movement_type: Literal["in", "out", "sale", "unchanged"] | None = None,
+            number: int = Query(1, alias="page", ge=1), size: int = Query(15, ge=1, le=100),
             db=Depends(database), user=Depends(admin)):
-    return page(db, select(Movement, Product.name).join(Product).order_by(Movement.id.desc()), number, size,
-                lambda row: {**record(row[0]), "name": row[1]}, tuples=True)
+    if start and end and start > end:
+        raise HTTPException(422, "Start date must be on or before the end date")
+    kind = case(
+        (Movement.order_id.is_not(None), "sale"),
+        (Movement.change > 0, "in"),
+        (Movement.change < 0, "out"),
+        else_="unchanged",
+    ).label("movement_type")
+    statement = select(Movement, Product.name, Product.sku, Product.category, kind).join(Product)
+    if start:
+        statement = statement.where(Movement.created_at >= start)
+    if end and end < date.max:
+        statement = statement.where(Movement.created_at < end + timedelta(days=1))
+    if product_id:
+        statement = statement.where(Movement.product_id == product_id)
+    if category:
+        statement = statement.where(Product.category == category)
+    if movement_type:
+        statement = statement.where(kind == movement_type)
+    statement = statement.order_by(Movement.created_at.desc(), Movement.id.desc())
+    return page(db, statement, number, size, lambda row: {
+        **record(row[0]), "name": row.name, "sku": row.sku,
+        "category": row.category, "movement_type": row.movement_type,
+    }, tuples=True)
