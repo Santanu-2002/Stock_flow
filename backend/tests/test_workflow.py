@@ -1,5 +1,6 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from decimal import Decimal
 from threading import Barrier
 import pytest
@@ -184,3 +185,29 @@ def test_local_email_outbox_retries_without_stock_changes(setup, monkeypatch):
     assert len(outbox) == 1
     assert outbox[0]["status"] == "simulated"
     assert outbox[0]["attempts"] == 1
+
+def test_period_comparison(setup):
+    client, sessions, headers = setup
+    sales = headers("sales")
+    other = headers("other")
+    manager = headers("manager")
+    for user, quantity, day in [(sales, 2, 1), (sales, 1, 3), (other, 3, 4)]:
+        response = submit(client, user, quantity)
+        assert response.status_code == 201
+        with sessions.begin() as db:
+            db.get(Order, response.json()["id"]).created_at = datetime(2025, 1, day, 23, 59, 59)
+    url = "/api/dashboard?start=2025-01-03&end=2025-01-04&customer_id=1"
+    data = client.get(url + "&category=Office", headers=manager).json()
+    assert data["metrics"]["average_order_value"] == "25000.00"
+    previous = data["comparison"]
+    assert (previous["start"], previous["end"]) == ("2025-01-01", "2025-01-02")
+    assert Decimal(previous["revenue"]) == 50000
+    assert previous["orders"] == 1
+    assert previous["orders_growth"] == 100
+    assert previous["revenue_growth"] == -50
+    personal = client.get(url, headers=other).json()
+    assert personal["comparison"]["orders_growth"] is None
+    assert personal["comparison"]["revenue_growth"] == 0
+    assert personal["metrics"]["average_order_value"] == "0.00"
+    assert client.get(url + "&category=Unknown", headers=manager).json()["comparison"]["orders"] == 0
+    assert client.get("/api/dashboard?all_time=true", headers=manager).json()["metrics"]["orders"] == 3
