@@ -18,6 +18,8 @@ const navigation = [
 export function Layout() {
   const [collapsed, setCollapsed] = useState(false)
   const [open, setOpen] = useState(false)
+  const logoutDialog = useRef(null)
+  const [loggingOut, setLoggingOut] = useState(false)
   const menu = useRef(null)
   const sidebar = useRef(null)
   useEffect(() => {
@@ -42,6 +44,7 @@ export function Layout() {
   const navigate = useNavigate()
   const title = navigation.find(([path]) => path === location.pathname)?.[1] || (location.pathname === '/orders/new' ? 'Create order' : /^\/orders\/\d+$/.test(location.pathname) ? 'Order details' : 'Page not found')
   async function logout() {
+    setLoggingOut(true)
     try { await api.post('/auth/logout') } finally { clear(); navigate('/login', { replace: true }) }
   }
   return <div className={`layout ${collapsed ? 'collapsed' : ''}`}>
@@ -50,6 +53,20 @@ export function Layout() {
       <nav aria-label="Main navigation">{navigation.filter(([, , , roles]) => !roles || roles.includes(user.role)).map(([path, label, Icon]) => <NavLink aria-label={label} title={label} key={path} to={path} end={path === '/'} onClick={() => setOpen(false)}><Icon size={19} /><span>{label}</span></NavLink>)}</nav>
       <button aria-controls="sidebar" aria-expanded={!collapsed} className="collapse-button" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><PanelLeftClose size={18} /><span>Collapse sidebar</span></button>
     </aside>
-    <div className="workspace" inert={open}><header className="topbar"><button ref={menu} aria-controls="sidebar" className="icon mobile-menu" aria-label="Open navigation" aria-expanded={open} onClick={() => setOpen(!open)}><Menu size={22} /></button><div className="breadcrumb"><Link to="/">Workspace</Link><ChevronRight size={15} /><strong>{title}</strong></div><div className="profile"><span className="avatar">{user.name.slice(0, 1)}</span><div><strong>{user.name}</strong><small>{user.role}</small></div><button className="icon" onClick={logout} aria-label="Sign out" title="Sign out"><LogOut size={19} /></button></div></header><main className="content"><Outlet /></main></div>
+    <div className="workspace" inert={open}><header className="topbar"><button ref={menu} aria-controls="sidebar" className="icon mobile-menu" aria-label="Open navigation" aria-expanded={open} onClick={() => setOpen(!open)}><Menu size={22} /></button><div className="breadcrumb"><Link to="/">Workspace</Link><ChevronRight size={15} /><strong>{title}</strong></div><div className="profile"><span className="avatar">{user.name.slice(0, 1)}</span><div><strong>{user.name}</strong><small>{user.role}</small></div>
+        <button className="icon" onClick={() => logoutDialog.current.showModal()} aria-haspopup="dialog" aria-label="Sign out" title="Sign out">
+          <LogOut size={19} />
+        </button>
+        <dialog ref={logoutDialog} className="logout-dialog" aria-labelledby="logout-title" closedby={loggingOut ? 'none' : 'any'} onCancel={(event) => { if (loggingOut) event.preventDefault() }}>
+          <h2 id="logout-title">Log out of StockFlow?</h2>
+          <p>You will need to sign in again to access your workspace.</p>
+          <div className="actions">
+            <button className="button cancel" disabled={loggingOut} onClick={() => logoutDialog.current.close()}>Cancel</button>
+            <button className="button secondary" disabled={loggingOut} onClick={logout}>
+              <LogOut size={16} />{loggingOut ? 'Logging out...' : 'Log out'}
+            </button>
+          </div>
+        </dialog>
+      </div></header><main className="content"><Outlet /></main></div>
   </div>
 }

@@ -145,6 +145,10 @@ td { border-bottom: 1px solid var(--grid); }
 @keyframes pulse { to { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 dialog { width: min(95vw, 520px); max-height: 90vh; padding: 17px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); }
+.logout-dialog { position: absolute; inset: 60px 12px auto auto; margin: 0; width: min(320px, 100% - 24px); max-height: calc(100dvh - 72px); background: var(--surface); box-shadow: 0 8px 28px var(--shadow-deep); }
+.logout-dialog p { margin: 8px 0 var(--gap); font-size: .9rem; }
+.button.cancel { color: var(--blue); background: var(--surface); border-color: var(--line); }
+.button.cancel:hover:not(:disabled) { background: var(--pale); }
 dialog::backdrop { background: var(--overlay); }
 .dialog-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
 .toast { position: fixed; z-index: 9; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 9px; color: var(--surface); background: var(--blue-dark); box-shadow: 0 5px 20px var(--shadow-deep); }
@@ -163,6 +167,7 @@ dialog::backdrop { background: var(--overlay); }
 .login-form .button { width: 100%; min-height: 44px; }
 .login-form h2 { font-size: 1.75rem; }
 @media (min-width: 600px) {
+  .logout-dialog { right: 22px; }
   .topbar, .content { padding-left: 22px; padding-right: 22px; }
   .panel { padding: 17px; }
   .hero { padding: 28px; }
